@@ -67,6 +67,8 @@ def test_calendar_features_use_dates_only():
     assert f.loc["2024-03-20", "in_observance"] == 1
     assert f.loc["2024-03-01", "to_observance"] == 10
     assert f.loc["2024-04-15", "since_observance"] == 6
+
+
 def test_unknown_scenario_is_rejected():
     import pytest
     with pytest.raises(ValueError):
@@ -99,3 +101,46 @@ def test_demand_does_not_depend_on_the_scenario_unless_a_surge_is_applied():
     a, _ = generate_dataset(cfg, scenario="normal")
     b, _ = generate_dataset(cfg, scenario="packaging_disruption")
     pd.testing.assert_series_equal(a["market_demand_l"], b["market_demand_l"])
+
+
+def test_packaging_disruption_changes_delivery_times_but_not_demand_or_production():
+    import copy
+    cfg = copy.deepcopy(_cfg())
+    cfg["scenarios"]["supplier_disruption_probability"] = 1.0   # remove luck: every exposed order is hit
+    sc = cfg["scenarios"]
+    lo, hi = sc["supplier_disruption_delay_days"]
+    w0, w1 = sc["supplier_disruption_start_day"], sc["supplier_disruption_start_day"] + sc["supplier_disruption_duration_days"]
+    normal, o_n = generate_dataset(cfg, scenario="normal")
+    disr, o_d = generate_dataset(cfg, scenario="packaging_disruption")
+    # everything on the demand / milk / production side is bit-for-bit identical
+    for col in ("market_demand_l", "raw_milk_received_l", "planned_production_l",
+                "attempted_production_l", "carton_requirement"):
+        pd.testing.assert_series_equal(normal[col], disr[col])
+    # normal never has a supplier delay
+    assert (o_n["supplier_delay_days"] == 0).all()
+    # with probability 1, EVERY order that is open during the window is delayed (including shipments
+    # already in transit when it starts), and no other order is
+    placed_day = (o_d["order_date"] - disr["date"].iloc[0]).dt.days
+    exposed = (placed_day < w1) & (placed_day + o_d["base_lead_time_days"] >= w0)
+    assert exposed.sum() > 0
+    assert (o_d.loc[exposed, "supplier_delay_days"].between(lo, hi)).all()
+    assert (o_d.loc[~exposed, "supplier_delay_days"] == 0).all()
+    assert (placed_day[exposed] < w0).any()          # at least one order was already in transit
+    # lead time is the sum of its two parts, and arrivals use the effective lead time
+    assert (o_d["lead_time_days"] == o_d["base_lead_time_days"] + o_d["supplier_delay_days"]).all()
+    assert (o_d["arrival_date"] == o_d["order_date"] + pd.to_timedelta(o_d["lead_time_days"], unit="D")).all()
+    # a delay is not visible before the disruption starts
+    vis = o_d.loc[exposed, "supplier_delay_visible_from"]
+    assert (vis >= disr["date"].iloc[w0]).all()
+    # common random numbers: an order placed on the same day has the same BASE lead time in both
+    both = o_n.merge(o_d, on="order_date", suffixes=("_n", "_d"))
+    assert len(both) > 0
+    assert (both["base_lead_time_days_n"] == both["base_lead_time_days_d"]).all()
+    # the delays make packaging worse, not better
+    assert disr["unmet_demand"].sum() >= normal["unmet_demand"].sum()
+
+
+def test_packaging_disruption_with_the_default_probability_affects_some_orders():
+    cfg = _cfg()
+    _, orders = generate_dataset(cfg, scenario="packaging_disruption")
+    assert orders["supplier_disrupted"].sum() >= 1
