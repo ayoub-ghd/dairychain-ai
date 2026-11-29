@@ -48,7 +48,7 @@ policy:
 
 scenarios:
   surge_multiplier: 1.25       # demand-surge scenario (+25% planned production)
-  surge_start_day: 600
+  surge_start_day: 1150
   surge_duration_days: 45
   
 # ---- Layer 1: simulated demand for the factory's products (customer orders) ----
@@ -121,3 +121,15 @@ planning:
   event_knowledge: 0.7               # planner anticipates 70% of each calendar event's true effect
   safety_margin: 0.0
   warmup_days: 56                    # demand simulated before the start so the planner has history on day 0
+
+# ---- Stage 3: forecasting ----
+forecasting:
+  horizon_days: 60             # must cover lead time + review period
+  moving_average_window_days: 28
+  seasonal_naive_weeks: 4
+  train_days: 1096             # first 3 years = training; last year (2025) = evaluation
+  retrain_every_days: 60       # walk-forward: the model is retrained every 60 days
+  rf_n_estimators: 100
+  train_origin_stride: 2       # train on every 2nd origin day (halves training time)
+  rf_min_samples_leaf: 80
+  rf_random_state: 42
