@@ -13,11 +13,12 @@ called once per review day, where `state` holds only what is known at the end of
 """
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
+
+from modules.inventory import round_up_to_moq
 
 
 @dataclass
@@ -27,10 +28,8 @@ class State:
     stock: int
     on_order: int
     consumed_history: list = field(default_factory=list)   # cartons actually consumed, days 0..t
-
-
-def round_up_to_moq(qty: float, moq: int) -> int:
-    return int(math.ceil(qty / moq) * moq)
+    requirement_history: list = field(default_factory=list)  # cartons REQUIRED (incl. unfilled), days 0..t
+    open_orders: list = field(default_factory=list)        # what the buyer knows about orders in transit
 
 
 class HistoryPolicy:
@@ -79,22 +78,35 @@ def simulate(exo: dict, cfg: dict, policy) -> tuple[pd.DataFrame, pd.DataFrame]:
     stock, on_order = int(prc["initial_stock_cartons"]), 0
     arrivals_by_day: dict[int, int] = {}
     consumed_history: list[int] = []
+    requirement_history: list[int] = []
+    in_transit: list[dict] = []                              # orders placed and not yet arrived
+    lead_mean = int(round(prc["lead_time_mean_days"]))
     rows, orders = [], []
 
     for t in range(n):
         arrived = arrivals_by_day.pop(t, 0)                  # 1) deliveries arriving today
         stock += arrived
         on_order -= arrived
+        in_transit = [o for o in in_transit if o["arrival_day"] != t]
 
         need = int(exo["requirement"][t])                    # 2) consumption, limited by stock
         used = min(need, stock)
         stock -= used
         unmet = need - used
         consumed_history.append(used)
+        requirement_history.append(need)
 
         placed = 0                                           # 3) weekly review
         if t % pol["review_period_days"] == 0:
-            decision = policy.decide(t, State(t, stock, on_order, consumed_history))
+            # what the buyer may know: the NORMAL expected arrival of each open order, and the revised
+            # date only once the supplier has announced a delay (never before `delay_visible_day`)
+            view = [{"order_day": o["order_day"], "qty": o["qty"],
+                     "expected_arrival_day": o["order_day"] + lead_mean,
+                     "confirmed_arrival_day": o["arrival_day"]
+                     if o["delay_visible_day"] is not None and t >= o["delay_visible_day"] else None}
+                    for o in in_transit]
+            decision = policy.decide(t, State(t, stock, on_order, consumed_history,
+                                              requirement_history, view))
             if decision is not None:
                 qty, order_delay = decision
                 base_lead = int(max(prc["min_lead_time_days"], round(exo["lead_draw"][t])))
@@ -109,6 +121,8 @@ def simulate(exo: dict, cfg: dict, policy) -> tuple[pd.DataFrame, pd.DataFrame]:
                     arrivals_by_day[arrival_day] = arrivals_by_day.get(arrival_day, 0) + qty
                 on_order += qty
                 placed = qty
+                in_transit.append({"order_day": t, "qty": qty, "arrival_day": arrival_day,
+                                   "delay_visible_day": max(t, dis_lo) if delay > 0 else None})
                 orders.append({
                     "order_id": f"PO-{len(orders) + 1:04d}",
                     "order_date": dates[t],
@@ -147,3 +161,13 @@ def simulate(exo: dict, cfg: dict, policy) -> tuple[pd.DataFrame, pd.DataFrame]:
             "data_source": "synthetic",
         })
     return pd.DataFrame(rows), pd.DataFrame(orders)
+
+
+class SwitchPolicy:
+    """Follow `first` until `switch_day`, then `second`: both arms of a comparison share the same history."""
+
+    def __init__(self, first, second, switch_day: int):
+        self.first, self.second, self.switch_day = first, second, switch_day
+
+    def decide(self, t: int, state):
+        return (self.first if t < self.switch_day else self.second).decide(t, state)

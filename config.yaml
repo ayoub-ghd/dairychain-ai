@@ -49,7 +49,10 @@ history_policy:
 policy:
   service_level: 0.95          # target for TO-BE safety stock
   review_period_days: 7        # weekly review
-  asis_order_trigger_days_of_cover: 10   # to be revisited in Stage 8
+  batch_days_of_cover: 20      # order-up-to = reorder point + this many days of demand (same batch as the AS-IS buyer)
+  forecast_error_prior_cv: 0.05   # SIMULATED assumption: forecast error used until enough observed errors exist
+  # ASSUMPTION: when a supplier announces a delay, the buyer learns the revised arrival date.
+  use_supplier_delay_info: true
 
 scenarios:
   # ---- Demand surge (used by scheduled_surge and unexpected_surge: identical demand) ----
