@@ -17,8 +17,8 @@ from forecasting.evaluation import (cumulative_metrics, model_columns, summarize
 from forecasting.features import planned_cartons
 
 
-def evaluate(cfg: dict, surge: bool) -> pd.DataFrame:
-    daily, _ = generate_dataset(cfg, surge=surge)
+def evaluate(cfg: dict, scenario: str) -> pd.DataFrame:
+    daily, _ = generate_dataset(cfg, scenario=scenario)
     req = daily["carton_requirement"].to_numpy()
     plan = planned_cartons(daily["planned_production_l"], cfg)
     dates = pd.DatetimeIndex(daily["date"])
@@ -52,9 +52,10 @@ def main() -> None:
     out.mkdir(exist_ok=True)
     f = cfg["forecasting"]
     window = int(round(cfg["procurement"]["lead_time_mean_days"])) + cfg["policy"]["review_period_days"]
-    for tag, surge in (("normal", False), ("surge", True)):
+    for tag in ("normal", "scheduled_surge", "unexpected_surge"):
+        surge = tag != "normal"
         print(f"\n=================== scenario '{tag}' (SIMULATED DATA) ===================")
-        preds = evaluate(cfg, surge)
+        preds = evaluate(cfg, tag)
         if surge:
             start = cfg["scenarios"]["surge_start_day"]
             length = cfg["scenarios"]["surge_duration_days"]
@@ -85,7 +86,7 @@ def main() -> None:
             st = surge_stress(preds, s["surge_start_day"], s["surge_duration_days"])
             print("\nStress test: target days INSIDE the demand-surge window:")
             print(st.round(2).to_string(index=False))
-            st.to_csv(out / "forecast_surge_stress.csv", index=False)
+            st.to_csv(out / f"forecast_surge_stress_{tag}.csv", index=False)
         forecast_chart(preds, tag).write_html(out / f"forecast_vs_actual_{tag}.html")
         print(f"\nSaved tables and outputs/forecast_vs_actual_{tag}.html")
 

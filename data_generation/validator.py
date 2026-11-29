@@ -2,6 +2,11 @@ from __future__ import annotations
 
 import pandas as pd
 
+# Columns added with the supplier-disruption mechanism. Orders tables written before that change
+# (older CSV files) do not have them, so the supplier checks are skipped for those tables.
+SUPPLIER_COLUMNS = {"base_lead_time_days", "supplier_delay_days",
+                    "original_arrival_date", "disruption_exposure"}
+
 
 def validate(daily: pd.DataFrame, orders: pd.DataFrame, cfg: dict) -> pd.DataFrame:
     """Run all checks. Returns a table with columns: check, passed, detail."""
@@ -22,7 +27,7 @@ def validate(daily: pd.DataFrame, orders: pd.DataFrame, cfg: dict) -> pd.DataFra
     prev = daily["stock_end_of_day"].shift(1).fillna(initial)
     balance = prev + daily["arrivals"] - daily["daily_consumption"]
     bad = int((balance != daily["stock_end_of_day"]).sum())
-    add("stock balance: stock(t) = stock(t-1) + arrivals - consumption", bad == 0, 
+    add("stock balance: stock(t) = stock(t-1) + arrivals - consumption", bad == 0,
         f"{bad} violating days")
 
     add("consumption + unmet = requirement",
@@ -47,7 +52,52 @@ def validate(daily: pd.DataFrame, orders: pd.DataFrame, cfg: dict) -> pd.DataFra
     add("production within line capacity",
         ((daily["attempted_production_l"] <= cap + 1e-6)
          & (daily["actual_production_l"] <= cap + 1e-6)).all())
-    
+
+    # ---- Supplier disruption checks (SIMULATED mechanism; see generator.py and config.yaml)
+    if SUPPLIER_COLUMNS <= set(orders.columns):
+        sc = cfg["scenarios"]
+        d_start = int(sc["supplier_disruption_start_day"])
+        d_end = d_start + int(sc["supplier_disruption_duration_days"])    # window = [d_start, d_end)
+        d_lo, d_hi = sc["supplier_disruption_delay_days"]
+        scenario = daily["scenario"].iloc[0] if "scenario" in daily.columns else None
+
+        day0 = daily["date"].iloc[0]
+        order_day = (orders["order_date"] - day0).dt.days
+        orig_day = (orders["original_arrival_date"] - day0).dt.days       # arrival BEFORE any delay
+        arrival_day = (orders["arrival_date"] - day0).dt.days             # revised arrival
+        base = orders["base_lead_time_days"]
+        delay = orders["supplier_delay_days"]
+        exposure = orders["disruption_exposure"]
+
+        add("lead time = base lead time + supplier delay",
+            (orders["lead_time_days"] == base + delay).all())
+        add("original arrival = order date + base lead time",
+            (orders["original_arrival_date"]
+             == orders["order_date"] + pd.to_timedelta(base, unit="D")).all())
+        # A shipment delayed twice would be shifted by more than its single recorded delay.
+        add("revised arrival = original arrival + supplier delay (no double delay)",
+            ((orders["arrival_date"] - orders["original_arrival_date"]).dt.days == delay).all())
+        add("supplier delays are 0 or within the configured range",
+            ((delay == 0) | delay.between(d_lo, d_hi)).all(),
+            f"allowed {d_lo}-{d_hi} days")
+        add("arrived_in_history matches the revised arrival date",
+            (orders["arrived_in_history"] == (arrival_day < len(daily))).all())
+
+        expected_exposure = pd.Series("none", index=orders.index)
+        if scenario == "packaging_disruption":
+            expected_exposure[(order_day < d_start) & (orig_day >= d_start)] = "in_transit"
+            expected_exposure[(order_day >= d_start) & (order_day < d_end)] = "new_order"
+        add("disruption exposure labels follow the eligibility rule",
+            (exposure == expected_exposure).all(),
+            f"scenario={scenario}, window = days {d_start}-{d_end - 1}")
+        add("a supplier delay is only applied to an eligible shipment",
+            ((delay == 0) | (exposure != "none")).all())
+        add("shipments delivered before the disruption starts are never delayed",
+            ((orig_day >= d_start) | (delay == 0)).all())
+    else:
+        add("supplier-disruption checks", True,
+            "SKIPPED: legacy orders table without the supplier columns")
+
     add("every row is labelled synthetic",
         (daily["data_source"] == "synthetic").all()
         and (orders["data_source"] == "synthetic").all())

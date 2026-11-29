@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import sys
 
-from data_generation.generator import generate_dataset, load_config, save_dataset
+from data_generation.generator import SCENARIOS, generate_dataset, load_config, save_dataset
 from data_generation.validator import validate
 
 
@@ -21,8 +21,8 @@ def summarize(tag: str, daily, orders) -> None:
 def main() -> int:
     cfg = load_config()
     ok = True
-    for tag, surge in (("normal", False), ("surge", True)):
-        daily, orders = generate_dataset(cfg, surge=surge)
+    for tag in SCENARIOS:
+        daily, orders = generate_dataset(cfg, scenario=tag)
         report = validate(daily, orders, cfg)
         print(f"\n=== Validation: '{tag}' ===")
         for _, r in report.iterrows():

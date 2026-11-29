@@ -24,6 +24,11 @@ production:
   plan_noise_std: 0.03         # week-to-week planning variation
   execution_noise_std: 0.05    # actual vs planned production variability
   plan_horizon_days: 28        # plan assumed known ~4 weeks ahead
+  # SIMULATED plant behaviour: the line compares the last `reaction_lag_days` days of customer orders
+  # with the plan for the same days; if they differ by more than `reaction_threshold`, it scales
+  # today's target by that ratio (still limited by line capacity and milk).
+  reaction_lag_days: 7
+  reaction_threshold: 0.05
 
 procurement:
   lead_time_mean_days: 45      # assumed
@@ -47,9 +52,19 @@ policy:
   asis_order_trigger_days_of_cover: 10   # to be revisited in Stage 8
 
 scenarios:
-  surge_multiplier: 1.25       # demand-surge scenario (+25% planned production)
+  # ---- Demand surge (used by scheduled_surge and unexpected_surge: identical demand) ----
+  # SIMULATED ASSUMPTIONS, not real measurements.
+  surge_multiplier: 1.25
   surge_start_day: 1150
   surge_duration_days: 45
+
+  # ---- Packaging supplier disruption (used by packaging_disruption) ----
+  # Applies to orders PLACED inside the window. An affected order gets an ADDITIONAL delay
+  # on top of its normal sampled lead time. SIMULATED ASSUMPTIONS.
+  supplier_disruption_start_day: 1150
+  supplier_disruption_duration_days: 45
+  supplier_disruption_probability: 0.50
+  supplier_disruption_delay_days: [14, 28]
   
 # ---- Layer 1: simulated demand for the factory's products (customer orders) ----
 # EVERY NUMBER IS AN ASSUMPTION. Effects multiply (additive in log space):
