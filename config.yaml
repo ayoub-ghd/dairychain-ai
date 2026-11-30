@@ -151,3 +151,11 @@ forecasting:
   train_origin_stride: 2       # train on every 2nd origin day (halves training time)
   rf_min_samples_leaf: 80
   rf_random_state: 42
+# ---- Stage 7: AS-IS vs TO-BE comparison (SIMULATED) ----
+evaluation:
+  n_replications: 8                       # random seeds: project seed, +1, +2, ...
+  n_estimators: 60                        # trees of the forecaster used inside the comparison (speed)
+  asis_sweep_reorder_days: [50, 60, 70, 80, 90, 100]   # re-tuned AS-IS buyers (control: 'just hold more stock')
+  tobe_sweep_service_levels: [0.80, 0.90, 0.95, 0.99]
+  recovery_cover_days: 20                 # 'stock recovered' = stock covers this many days of demand
+  
