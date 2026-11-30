@@ -153,9 +153,10 @@ forecasting:
   rf_random_state: 42
 # ---- Stage 7: AS-IS vs TO-BE comparison (SIMULATED) ----
 evaluation:
-  n_replications: 8                       # random seeds: project seed, +1, +2, ...
+  first_seed: 1000                        # HELD-OUT seeds (never used to design anything): 1000, 1001, ...
+  n_replications: 20
   n_estimators: 60                        # trees of the forecaster used inside the comparison (speed)
-  asis_sweep_reorder_days: [50, 60, 70, 80, 90, 100]   # re-tuned AS-IS buyers (control: 'just hold more stock')
-  tobe_sweep_service_levels: [0.80, 0.90, 0.95, 0.99]
-  recovery_cover_days: 20                 # 'stock recovered' = stock covers this many days of demand
-  
+  asis_sweep: {start: 46, stop: 110, step: 2}      # AS-IS trigger in days of cover (dense: no interpolation needed)
+  tobe_sweep_service_levels: [0.50, 0.70, 0.80, 0.90, 0.95, 0.975, 0.99, 0.999]
+  target_stockout_days: 2                 # 'stock needed to reach at most this many stock-out days a year'
+  low_stock_cover_days: 20                # a day counts as 'low stock' if stock covers fewer days of demand
