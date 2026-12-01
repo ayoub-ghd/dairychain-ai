@@ -1,0 +1,13 @@
+[theme]
+base = "light"
+primaryColor = "#00629B"
+backgroundColor = "#F4F8FC"
+secondaryBackgroundColor = "#E9F0F8"
+textColor = "#0B1F3A"
+font = "poppins light"
+
+[client]
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false
